@@ -276,6 +276,19 @@ class CoordinatorEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(list(self.directory.glob('root-release-consumed-*.json'))),1)
         response=await self.client.post('/v1/calls',json=self.offer(),headers=self.headers)
         self.assertEqual(response.status,503,'One root release cannot authorize a second call')
+    async def test_call_without_local_timer_closes_on_hangup(self):
+        self.config['disable_call_timer'] = True
+        await self.control()
+        offer = self.offer()
+        response = await self.client.post('/v1/calls', json=offer, headers=self.headers)
+        self.assertEqual(response.status, 201)
+        self.assertIsNone(self.host.timer, 'No time-triggered hangup for this release')
+        response = await self.client.post('/v1/calls/close', json={'callID': offer['callID']},
+                                          headers=self.headers)
+        self.assertEqual(await response.json(), {'closed': True})
+        ledger = json.loads((self.slot_path/'voice-owner.json').read_text())
+        self.assertEqual(ledger['native_state'], 'closed')
+
     async def test_missing_root_release_never_creates_rpc(self):
         self.release_path.unlink()  # Generated test fixture only.
         await self.control()

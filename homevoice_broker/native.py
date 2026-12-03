@@ -165,7 +165,9 @@ class ManagedNativeHost:
             await asyncio.wait_for(asyncio.shield(self._coordinator_task), self._remaining(deadline))
             await asyncio.wait_for(asyncio.shield(self.answer), self._remaining(deadline))
             self.active_authority = self._load_coordinator().activate_call(call_id, self.attempt, runtime.fsync_directory)
-            self.timer = asyncio.create_task(self._limit())
+            self.timer = None
+            if self.config.get("disable_call_timer") is not True:
+                self.timer = asyncio.create_task(self._limit())
             return {"callID": call_id, "sdp": self.answer.result(), "model": MODEL}
         except BaseException:
             task_pending = self._coordinator_task is not None and not self._coordinator_task.done()
