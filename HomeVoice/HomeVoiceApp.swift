@@ -39,6 +39,7 @@ final class VoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelega
     private var peer: RTCPeerConnection?
     private var channel: RTCDataChannel?
     private var track: RTCAudioTrack?
+    private var wantsMute = false
     var onEvent: (([String: Any]) -> Void)?
     var onFailure: (() -> Void)?
     var onConnected: ((Bool) -> Void)?
@@ -57,6 +58,7 @@ final class VoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelega
         let source = factory.audioSource(with: RTCMediaConstraints(mandatoryConstraints: nil,
             optionalConstraints: ["googEchoCancellation": "true", "googNoiseSuppression": "true"]))
         let audio = factory.audioTrack(with: source, trackId: "voice")
+        audio.isEnabled = !wantsMute
         track = audio
         connection.add(audio, streamIds: ["homevoice"])
         channel = connection.dataChannel(forLabel: "oai-events", configuration: RTCDataChannelConfiguration())
@@ -91,7 +93,7 @@ final class VoicePeer: NSObject, RTCPeerConnectionDelegate, RTCDataChannelDelega
             }
         }
     }
-    func mute(_ value: Bool) { track?.isEnabled = !value }
+    func mute(_ value: Bool) { wantsMute = value; track?.isEnabled = !value }
     func close() {
         track?.isEnabled = false
         channel?.close(); peer?.close()
@@ -272,6 +274,7 @@ final class VoiceModel: ObservableObject {
             try await systemCall.begin(attempt)
             guard epoch == attempt else { return }
             let rtc = VoicePeer(); peer = rtc
+            rtc.mute(muted)
             rtc.onEvent = { [weak self] event in Task { @MainActor in
                 guard let self = self, self.epoch == attempt else { return }; self.liveEvent(event)
             } }
