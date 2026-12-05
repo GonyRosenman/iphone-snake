@@ -221,6 +221,7 @@ final class SystemCall: NSObject, CXProviderDelegate, RTCAudioSessionDelegate, O
         onMute?(action.isMuted); action.fulfill()
     }
     func providerDidReset(_ provider: CXProvider) {
+        guard lifecycle.id != nil else { return }
         finish(reason: .failed); onEnd?()
     }
     func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {

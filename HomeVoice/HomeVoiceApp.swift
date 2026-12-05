@@ -441,7 +441,13 @@ struct VoiceView: View {
                     .toolbar { Button("סגור") { model.showSettings = false } }
             }.environment(\.layoutDirection, .rightToLeft)
         }
-        .task { await model.becameActive() }
+        .task {
+            await model.becameActive()
+            if model.demo && ProcessInfo.processInfo.arguments.contains("--demo-call") {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                precondition(model.active, "Idle CallKit reset unexpectedly ended the offline call preview")
+            }
+        }
         .onChange(of: phase) { value in
             if value == .active { Task { await model.becameActive() } }
         }
