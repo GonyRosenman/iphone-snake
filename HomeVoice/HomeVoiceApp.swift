@@ -488,11 +488,12 @@ struct CallControls: View {
 struct HomeView: View {
     @ObservedObject var model: VoiceModel
     @ObservedObject var files: PhoneFiles
-    @State private var tab = ProcessInfo.processInfo.arguments.contains("--demo-files") ? 1 : 0
+    @State private var tab = ProcessInfo.processInfo.arguments.contains("--demo-actions") ? 2 : (ProcessInfo.processInfo.arguments.contains("--demo-files") ? 1 : 0)
     var body: some View {
         TabView(selection:$tab) {
             VoiceView(model:model).tabItem { Label("שיחה",systemImage:"phone.fill") }.tag(0)
             PhoneFilesView(files:files).tabItem { Label("קבצים",systemImage:"folder.fill") }.tag(1)
+            PhoneActionsView().tabItem { Label("פעולות", systemImage:"checklist") }.tag(2)
         }
         .preferredColorScheme(.dark)
         .onChange(of:model.homeConnected) { connected in

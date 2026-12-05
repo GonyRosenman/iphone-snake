@@ -16,6 +16,8 @@ def verify(path):
         info = plistlib.loads(archive.read(root+'Info.plist'))
         assert info['DTPlatformName'] == 'iphoneos', 'A device app is required'
         assert info['NSMicrophoneUsageDescription'], 'Microphone permission description missing'
+        assert info['NSRemindersUsageDescription'] and info['NSRemindersFullAccessUsageDescription'], 'Reminders permission descriptions missing'
+        assert any('appintents' in name.lower() for name in archive.namelist()), 'Compiled App Intents metadata missing'
         assert {'audio', 'voip'} <= set(info.get('UIBackgroundModes', [])), 'Call background modes missing'
         binary = archive.read(root+info['CFBundleExecutable'])
         magic, cpu = struct.unpack_from('<II', binary)
@@ -38,6 +40,8 @@ def verify(path):
                 'platform': info['DTPlatformName'], 'minimum_ios': info['MinimumOSVersion'],
                 'bundle_id': info['CFBundleIdentifier'], 'framework_embedded': True,
                 'background_modes': info['UIBackgroundModes'], 'framework_loader_path_valid': True, 'notices_included': True,
+                'version': info['CFBundleShortVersionString'], 'build': info['CFBundleVersion'],
+                'reminders_permission_descriptions': True, 'app_intents_metadata': True,
                 'physical_device': 'not tested'}
 
 

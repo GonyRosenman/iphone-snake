@@ -26,3 +26,9 @@ xcrun simctl terminate "$simulator_id" org.homevoicedemo.HomeVoice
 xcrun simctl launch "$simulator_id" org.homevoicedemo.HomeVoice --demo --demo-files | tee -a build/homevoice-launch.txt
 sleep 3
 xcrun simctl io "$simulator_id" screenshot build/homevoice-files.png
+
+
+xcrun simctl terminate "$simulator_id" org.homevoicedemo.HomeVoice
+xcrun simctl launch "$simulator_id" org.homevoicedemo.HomeVoice --demo --demo-actions | tee -a build/homevoice-launch.txt
+sleep 3
+xcrun simctl io "$simulator_id" screenshot build/homevoice-actions.png

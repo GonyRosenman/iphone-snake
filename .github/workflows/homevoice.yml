@@ -2,7 +2,7 @@ name: HomeVoice native app
 on:
   push:
     branches: [main]
-    paths: ['HomeVoice/**', 'HomeVoice.xcodeproj/**', 'homevoice_broker/**', 'tests/**', 'Tests/*.swift', 'scripts/homevoice-smoke.sh', 'scripts/verify-homevoice.py', '.github/workflows/homevoice.yml']
+    paths: ['HomeVoice/**', 'HomeVoice.xcodeproj/**', 'homevoice_broker/**', 'tests/**', 'Tests/*.swift', 'scripts/homevoice-smoke.sh', 'scripts/verify-homevoice.py', 'scripts/phone-*.py', 'scripts/phone_connector.py', '.github/workflows/homevoice.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,6 +29,8 @@ jobs:
           build/file-inventory-checks
           swiftc HomeVoice/FileConsent.swift Tests/FileConsentChecks.swift -o build/file-consent-checks
           build/file-consent-checks
+          swiftc HomeVoice/ReminderAction.swift Tests/ReminderActionChecks.swift -o build/reminder-action-checks
+          build/reminder-action-checks
           python3 -m venv build/test-env
           build/test-env/bin/pip install -r homevoice_broker/requirements.txt
           build/test-env/bin/python -m unittest discover -s tests -v 2>&1 | tee build/homevoice-tests.log

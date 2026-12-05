@@ -179,6 +179,9 @@ def create_app(secret, host, *, release_store=None):
     if getattr(host, "config", {}).get("files_enabled") is True:
         from .files import install_file_routes
         install_file_routes(app)
+    if getattr(host, "config", {}).get("actions_enabled") is True:
+        from .actions import install_action_routes
+        install_action_routes(app)
     app.on_shutdown.append(broker.shutdown)
     return app
 

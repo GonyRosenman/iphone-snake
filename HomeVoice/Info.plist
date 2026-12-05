@@ -2,4 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>UIBackgroundModes</key><array><string>audio</string><string>voip</string></array>
+<key>NSRemindersUsageDescription</key><string>Create reminders you explicitly confirm. Existing reminders are not uploaded to your home agent.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>Create reminders you explicitly confirm. iOS requires full Reminders access; HomeVoice does not scan or upload existing reminders.</string>
 </dict></plist>
