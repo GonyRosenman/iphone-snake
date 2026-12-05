@@ -21,3 +21,8 @@ sleep 4
 preview_pid=$(tail -1 build/homevoice-launch.txt | awk '{print $NF}')
 xcrun simctl spawn "$simulator_id" launchctl list | awk -v pid="$preview_pid" '$1 == pid {found=1} END {exit !found}'
 xcrun simctl io "$simulator_id" screenshot build/homevoice-call-controls.png
+
+xcrun simctl terminate "$simulator_id" org.homevoicedemo.HomeVoice
+xcrun simctl launch "$simulator_id" org.homevoicedemo.HomeVoice --demo --demo-files | tee -a build/homevoice-launch.txt
+sleep 3
+xcrun simctl io "$simulator_id" screenshot build/homevoice-files.png

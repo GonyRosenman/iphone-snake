@@ -7,7 +7,8 @@ import WebRTC
 @main
 struct HomeVoiceApp: App {
     @StateObject private var model = VoiceModel()
-    var body: some Scene { WindowGroup { VoiceView(model: model) } }
+    @StateObject private var files = PhoneFiles()
+    var body: some Scene { WindowGroup { HomeView(model:model, files:files) } }
 }
 
 enum PairingSecret {
@@ -129,6 +130,8 @@ final class VoiceModel: ObservableObject {
     @Published var secret = PairingSecret.read()
     @Published var message = "חבר את האפליקציה למחשב בבית"
     @Published var homeConnected = false
+    private(set) var pairedAddress = ""
+    private(set) var pairedSecret = ""
     @Published var ready = false
     @Published var active = false
     @Published var mediaConnected = false
@@ -171,11 +174,14 @@ final class VoiceModel: ObservableObject {
         }
     }
     private func request(_ path: String, body: [String: Any]? = nil) throws -> URLRequest {
-        let base = try HomeAddress.validate(home)
-        guard secret.count >= 32 else { throw VoiceError.message("נדרש קוד חיבור אישי מהמחשב.") }
+        let draft = path == "v1/status" || path == "v1/events"
+        let address = draft ? home : pairedAddress
+        let code = draft ? secret : pairedSecret
+        let base = try HomeAddress.validate(address)
+        guard code.count >= 32 else { throw VoiceError.message("נדרש קוד חיבור אישי מהמחשב.") }
         var req = URLRequest(url: base.appendingPathComponent(path))
         req.timeoutInterval = 45
-        req.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+        req.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
         if let body = body {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -199,10 +205,13 @@ final class VoiceModel: ObservableObject {
     func connectHome() async {
         guard !busy, !active, !demo else { return }
         busy = true
+        let address = home, code = secret
         defer { busy = false }
         do {
             let status: HomeStatus = try await fetch("v1/status")
-            try PairingSecret.save(secret)
+            guard address == home, code == secret else { throw VoiceError.message("פרטי החיבור השתנו. בדוק ושמור שוב.") }
+            try PairingSecret.save(code)
+            pairedAddress = address; pairedSecret = code
             UserDefaults.standard.set(home, forKey: "homevoice.address")
             homeConnected = false; controlID = nil; ready = status.ready; message = status.message
             try openControl()
@@ -472,5 +481,23 @@ struct CallControls: View {
             }.buttonStyle(.bordered).disabled(model.finishing)
             if audio.interrupted { Text("השמע מושהה על ידי האייפון").font(.caption).foregroundStyle(.secondary) }
         }
+    }
+}
+
+
+struct HomeView: View {
+    @ObservedObject var model: VoiceModel
+    @ObservedObject var files: PhoneFiles
+    @State private var tab = ProcessInfo.processInfo.arguments.contains("--demo-files") ? 1 : 0
+    var body: some View {
+        TabView(selection:$tab) {
+            VoiceView(model:model).tabItem { Label("שיחה",systemImage:"phone.fill") }.tag(0)
+            PhoneFilesView(files:files).tabItem { Label("קבצים",systemImage:"folder.fill") }.tag(1)
+        }
+        .preferredColorScheme(.dark)
+        .onChange(of:model.homeConnected) { connected in
+            if connected { Task { await files.pair(address:model.pairedAddress,secret:model.pairedSecret) } }
+        }
+        .sheet(item:$files.pendingDeletion) { proposal in FileDeletionView(proposal:proposal,files:files) }
     }
 }
