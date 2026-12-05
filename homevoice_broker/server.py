@@ -176,8 +176,9 @@ def create_app(secret, host, *, release_store=None):
     app.router.add_get('/v1/events', broker.events)
     app.router.add_post('/v1/calls', broker.start)
     app.router.add_post('/v1/calls/close', broker.close)
-    from .files import install_file_routes
-    install_file_routes(app)
+    if getattr(host, "config", {}).get("files_enabled") is True:
+        from .files import install_file_routes
+        install_file_routes(app)
     app.on_shutdown.append(broker.shutdown)
     return app
 

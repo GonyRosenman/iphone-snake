@@ -20,7 +20,7 @@ class PhoneFileTests(unittest.IsolatedAsyncioTestCase):
         self.runtime_calls=0
         def forbidden():
             self.runtime_calls+=1;raise AssertionError('No native runtime for file operations')
-        self.host=ManagedNativeHost({'enabled':False}, runtime_factory=forbidden)
+        self.host=ManagedNativeHost({'enabled':False,'files_enabled':True}, runtime_factory=forbidden)
         self.client=TestClient(TestServer(create_app(SECRET,self.host)))
         await self.client.start_server()
         self.headers={'Authorization':'Bearer '+SECRET}
@@ -111,3 +111,7 @@ class PhoneFileTests(unittest.IsolatedAsyncioTestCase):
         for path in ('/v1/files/refresh','/v1/files/propose-deletion'):
             response=await self.client.post(path,data='{broken',headers=self.headers|{'Content-Type':'application/json'})
             self.assertEqual(response.status,400)
+
+    async def test_status_only_configuration_does_not_enable_file_routes(self):
+        async with TestClient(TestServer(create_app(SECRET,ManagedNativeHost({'enabled':False})))) as client:
+            self.assertEqual((await client.get('/v1/files/status',headers=self.headers)).status,404)

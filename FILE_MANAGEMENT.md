@@ -13,6 +13,10 @@ Partial/unreadable coverage is reported. No content is opened or uploaded.
 Security-scoped bookmarks stay in the phone's app storage. The paired home
 connection receives metadata only after the owner connects a location.
 
+Broker file routes are disabled by default (`files_enabled: false`). Enable them
+only in the reviewed private connector configuration. Native voice can remain
+disabled independently (`enabled: false`).
+
 The agent's query/refresh channel is independent of native voice. It uses the
 existing paired HTTPS transport and bearer authentication. It does not start a
 model, acquire the native slot or import a native runtime. Phone reports are not

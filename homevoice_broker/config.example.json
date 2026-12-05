@@ -9,5 +9,6 @@
   "coordinator_sha256": "REVIEWED_BUILTIN_COORDINATOR_SHA256",
   "trusted_registry_sha256": "REVIEWED_BUILTIN_TRUST_REGISTRY_SHA256",
   "root_release_file": null,
-  "root_release_sha256": null
+  "root_release_sha256": null,
+  "files_enabled": false
 }
