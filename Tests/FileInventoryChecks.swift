@@ -36,7 +36,10 @@ struct FileInventoryChecks {
         precondition(fm.fileExists(atPath:expiryFile.path))
         let nested = root.appendingPathComponent("nested");try fm.createDirectory(at:nested,withIntermediateDirectories:true)
         try Data("fixture".utf8).write(to:nested.appendingPathComponent("outside.torrent"))
-        let nestedScan = FileInventory(grants:[grant]);let nestedEntry = nestedScan.report.entries.first { $0.relativePath == "nested/outside.torrent" }!
+        let nestedScan = FileInventory(grants:[grant])
+        guard let nestedEntry = nestedScan.report.entries.first(where: { $0.relativePath == "nested/outside.torrent" }) else {
+            fatalError("Nested fixture missing; got \(nestedScan.report.entries.map(\.relativePath)), partial=\(nestedScan.report.partial), unreadable=\(nestedScan.report.unreadableCount)")
+        }
         try fm.moveItem(at:nested,to:fixture.appendingPathComponent("retained-nested"))
         try fm.createSymbolicLink(at:nested,withDestinationURL:outside)
         do { try nestedScan.deleteConfirmedFile(entryID:nestedEntry.id,snapshotID:nestedScan.report.snapshotID);fatalError("Changed parent escaped grant") }

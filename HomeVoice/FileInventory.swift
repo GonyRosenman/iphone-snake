@@ -79,14 +79,17 @@ final class FileInventory {
                     if visited > maximumVisited || ProcessInfo.processInfo.systemUptime >= deadline { partial = true; break }
                     do {
                         let values = try url.resourceValues(forKeys: Self.keys)
-                        if values.isSymbolicLink == true { enumerator.skipDescendants(); continue }
+                        if values.isSymbolicLink == true {
+                            if values.isDirectory == true { enumerator.skipDescendants() }
+                            continue
+                        }
                         let child = url.resolvingSymlinksInPath().standardizedFileURL
                         guard Self.within(child, root: root), child.pathComponents.count > root.pathComponents.count else {
-                            enumerator.skipDescendants(); partial = true; continue
+                            if values.isDirectory == true { enumerator.skipDescendants() }; partial = true; continue
                         }
                         let path = child.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
                         guard !path.isEmpty, path.utf8.count <= 1024, !path.unicodeScalars.contains(where: { $0.value < 32 }) else {
-                            enumerator.skipDescendants(); partial = true; continue
+                            if values.isDirectory == true { enumerator.skipDescendants() }; partial = true; continue
                         }
                         guard values.isDirectory == true || values.isRegularFile == true else { continue }
                         let id = UUID().uuidString
@@ -97,7 +100,7 @@ final class FileInventory {
                         entries.append(entry)
                         records[id] = FileRecord(root: root, rootIdentity: rootIdentity, url: child,
                             identity: FileIdentity(values))
-                    } catch { unreadable += 1; partial = true; enumerator.skipDescendants() }
+                    } catch { unreadable += 1; partial = true; if url.hasDirectoryPath { enumerator.skipDescendants() } }
                 }
             } catch { unreadable += 1; partial = true }
             if visited > maximumVisited || ProcessInfo.processInfo.systemUptime >= deadline { partial = true; break }
