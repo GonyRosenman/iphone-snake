@@ -29,7 +29,10 @@ struct HomeVoiceChecks {
         precondition(call.begin(foreign))
         precondition(call.accept(foreign))
         precondition(!call.takeSignalingStart(), "A new call requires a fresh audio activation")
+        call.activate()
+        precondition(call.takeSignalingStart(), "Accepted Start may proceed after fresh activation")
         call.end()
+        precondition(!call.accept(foreign), "A late Start action after End must be refused")
         print("PASS: CallKit acceptance/audio activation fence signaling; interruption never redials")
         print("PASS: home connection accepts HTTPS and rejects remote cleartext/embedded credentials")
     }

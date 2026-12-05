@@ -143,6 +143,7 @@ final class VoiceModel: ObservableObject {
     private var peer: VoicePeer?
     private var callID: String?
     private var controlID: String?
+    private var controlEpoch = UUID()
     private var remoteAnswerApplied = false
     private var greetingReported = false
     private var socket: URLSessionWebSocketTask?
@@ -207,6 +208,7 @@ final class VoiceModel: ObservableObject {
         } catch { homeConnected = false; ready = false; message = error.localizedDescription }
     }
     private func openControl() throws {
+        let connectionAttempt = UUID(); controlEpoch = connectionAttempt
         socketReader?.cancel(); socket?.cancel(with: .goingAway, reason: nil)
         var req = try request("v1/events")
         var components = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!
@@ -220,10 +222,11 @@ final class VoiceModel: ObservableObject {
                     let frame = try await ws.receive()
                     let data: Data
                     switch frame { case .string(let text): data = Data(text.utf8); case .data(let bytes): data = bytes; @unknown default: continue }
+                    guard !Task.isCancelled, self?.controlEpoch == connectionAttempt else { return }
                     if let event = try? JSONDecoder().decode(HomeEvent.self, from: data) { self?.control(event) }
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self?.controlEpoch == connectionAttempt else { return }
                 self?.homeConnected = false; self?.ready = false; self?.controlID = nil
                 if self?.active == true { await self?.stop() }
                 self?.message = "החיבור לבית נותק. חבר מחדש כדי להמשיך."
@@ -319,6 +322,7 @@ final class VoiceModel: ObservableObject {
         // Native Codex owns handoffs and their return path. Never dispatch a second backend task here.
     }
     func toggleMute() { systemCall.requestMute(!muted) }
+    func endByUser() { systemCall.requestEnd() }
     func selectRoute(_ id: String) {
         do { try systemCall.selectRoute(id) }
         catch { message = error.localizedDescription }
@@ -400,7 +404,7 @@ struct VoiceView: View {
                 HStack(spacing: 24) {
                     Button { model.toggleMute() } label: { Label(model.muted ? "בטל השתקה" : "השתק", systemImage: model.muted ? "mic.slash" : "mic") }
                         .buttonStyle(.bordered)
-                    Button(role: .destructive) { Task { await model.stop() } } label: { Label("סיים", systemImage: "phone.down.fill") }
+                    Button(role: .destructive) { model.endByUser() } label: { Label("סיים", systemImage: "phone.down.fill") }
                         .buttonStyle(.borderedProminent).disabled(model.finishing)
                 }
             } else {

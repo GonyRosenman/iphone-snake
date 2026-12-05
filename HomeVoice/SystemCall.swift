@@ -30,6 +30,7 @@ final class SystemCall: NSObject, CXProviderDelegate, ObservableObject {
     private var activationForwarded = false
     private var connected = false
     private var preferSpeaker = true
+    private var endRequested = false
 
     override init() {
         let config = CXProviderConfiguration(localizedName: "HomeVoice")
@@ -61,7 +62,7 @@ final class SystemCall: NSObject, CXProviderDelegate, ObservableObject {
 
     func begin(_ id: UUID) async throws {
         guard lifecycle.begin(id) else { throw VoiceError.message("כבר קיימת שיחה באייפון.") }
-        connected = false; preferSpeaker = true
+        connected = false; preferSpeaker = true; endRequested = false
         try await withCheckedThrowingContinuation { continuation in
             pending = continuation
             startupTimeout = Task { [weak self] in
@@ -114,13 +115,25 @@ final class SystemCall: NSObject, CXProviderDelegate, ObservableObject {
         }
     }
 
-    func finish(reason: CXCallEndedReason = .remoteEnded) {
+    func requestEnd() {
+        guard let id = lifecycle.id, !endRequested else { return }
+        endRequested = true
+        controller.request(CXTransaction(action: CXEndCallAction(call: id))) { [weak self] error in
+            guard error != nil else { return }
+            Task { @MainActor in
+                guard let self = self, self.lifecycle.owns(id) else { return }
+                self.finish(reason: .failed); self.onEnd?()
+            }
+        }
+    }
+
+    func finish(reason: CXCallEndedReason = .remoteEnded, reportEnd: Bool = true) {
         guard let id = lifecycle.id else { return }
         lifecycle.end(); startupTimeout?.cancel(); startupTimeout = nil
         let continuation = pending; pending = nil
         continuation?.resume(throwing: VoiceError.message("השיחה לא אושרה על ידי האייפון או הסתיימה לפני החיבור."))
         RTCAudioSession.sharedInstance().isAudioEnabled = false
-        provider.reportCall(with: id, endedAt: Date(), reason: reason)
+        if reportEnd { provider.reportCall(with: id, endedAt: Date(), reason: reason) }
         interrupted = false; connected = false
         UIDevice.current.isProximityMonitoringEnabled = false
     }
@@ -189,7 +202,7 @@ final class SystemCall: NSObject, CXProviderDelegate, ObservableObject {
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
         guard lifecycle.owns(action.callUUID) else { action.fail(); return }
         // Invalidate pending Start before the model's async exact-call reconciliation.
-        finish(); action.fulfill(); onEnd?()
+        finish(reportEnd: false); action.fulfill(); onEnd?()
     }
     func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         guard lifecycle.owns(action.callUUID) else { action.fail(); return }
