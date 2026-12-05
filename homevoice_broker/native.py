@@ -12,10 +12,10 @@ import sys
 MODEL = "gpt-live-1.1-codex"
 
 
-def start_parameters(thread, nonce, sdp):
+def start_parameters(thread, nonce, sdp, *, context=None):
     if not isinstance(sdp, str) or not sdp.startswith("v=0") or len(sdp.encode()) > 60000:
         raise ValueError("A bounded WebRTC offer is required")
-    return {
+    value = {
         "threadId": thread, "model": MODEL, "version": "v3", "outputModality": "audio",
         "realtimeSessionId": nonce, "voiceSessionId": nonce,
         "transport": {"type": "webrtc", "sdp": sdp},
@@ -30,6 +30,11 @@ def start_parameters(thread, nonce, sdp):
                   "Return public-facing progress and final results through the native voice handoff. "
                   "Do not post to Telegram as a side effect of this conversation.",
     }
+    if context is not None:
+        if context.thread_id != thread:
+            raise ValueError('Context belongs to another backing thread')
+        value['realtimeStartInstructions'] += '\n\n' + context.instructions()
+    return value
 
 
 class NativeUnavailable(RuntimeError):
@@ -91,8 +96,14 @@ class ManagedNativeHost:
         return self.coordinator
 
     def _runtime(self):
+        from .context_adapter import load_context_api
+        context_api, binding_api = load_context_api(self.config)
         if self._runtime_factory:
-            return self._runtime_factory()
+            runtime = self._runtime_factory()
+            if (not isinstance(getattr(runtime, 'binding', None), binding_api.RuntimeBinding)
+                    or runtime.binding.thread_id != runtime.thread):
+                raise NativeUnavailable('Canonical context target binding required')
+            return runtime
         from types import SimpleNamespace
         shared = Path(self.config["shared_voice_directory"]).resolve()
         lifecycle = shared / "voice_ownership.py"
@@ -112,7 +123,7 @@ class ManagedNativeHost:
         from cxrpc import CodexRPC
         return SimpleNamespace(ProjectSlot=voice_ownership.ProjectSlot, NativeAttempt=voice_ownership.NativeAttempt,
                                rpc_factory=CodexRPC, thread=THREAD, fsync_directory=voice_ownership.fsync_directory,
-                               phone_api=phone_operation_authority)
+                               phone_api=phone_operation_authority, binding=binding_api.process_binding())
 
     def _persist_intent(self, runtime, sdp, device_binding):
         from .intent import make_intent, encode_intent
@@ -156,8 +167,14 @@ class ManagedNativeHost:
             account = await asyncio.to_thread(self.rpc.call, "account/read", {"refreshToken": False}, 5)
             if (account.get("account") or {}).get("type") != "chatgpt":
                 raise NativeUnavailable("Managed subscription required; no fallback")
-            await asyncio.to_thread(self.rpc.call, "thread/resume", {"threadId": runtime.thread, "excludeTurns": True}, 5)
-            params = start_parameters(runtime.thread, self.slot.nonce, sdp)
+            resumed = await asyncio.to_thread(self.rpc.call, "thread/resume", {"threadId": runtime.thread, "excludeTurns": True}, 5)
+            from .context_adapter import load_context_api
+            context_api, _ = load_context_api(self.config)
+            observed = resumed.get('thread') if isinstance(resumed, dict) else None
+            context = context_api.context_for_binding(runtime.binding, expected_thread_id=runtime.thread,
+                observed_thread_id=observed.get('id') if isinstance(observed, dict) else None,
+                observed_workspace=resumed.get('cwd') if isinstance(resumed, dict) else None)
+            params = start_parameters(runtime.thread, self.slot.nonce, sdp, context=context)
             deadline = loop.time() + 15
             self._submission_possible = True
             self._coordinator_task = asyncio.create_task(self._load_coordinator().submit_phone_offer(

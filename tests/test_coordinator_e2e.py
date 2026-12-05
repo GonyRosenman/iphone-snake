@@ -35,6 +35,8 @@ class CoordinatorEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.shared = importlib.import_module('voice_ownership')
         self.api = importlib.import_module('phone_operation_authority')
         self.thread = importlib.import_module('delegation_contract').THREAD
+        self.binding = importlib.import_module('runtime_binding').process_binding()
+        self.resume_result = {'thread': {'id': self.thread}, 'cwd': self.binding.repo}
         self.temp = tempfile.TemporaryDirectory()
         self.directory = Path(self.temp.name)
         self.slot_path = self.directory/'slot'
@@ -66,6 +68,7 @@ class CoordinatorEndToEndTests(unittest.IsolatedAsyncioTestCase):
                     fixture.loop.call_soon_threadsafe(fixture.speech_entered.set)
                     if not fixture.speech_gate.wait(2):raise RuntimeError('Fixture speech barrier expired')
                 if method == 'account/read': return {'account': {'type': 'chatgpt'}}
+                if method == 'thread/resume': return fixture.resume_result
                 if method == 'thread/realtime/start':
                     self.notify('thread/realtime/started', {'threadId': fixture.thread,
                         'realtimeSessionId': params['realtimeSessionId']})
@@ -75,11 +78,15 @@ class CoordinatorEndToEndTests(unittest.IsolatedAsyncioTestCase):
             def close(self): self.closed = True
         self.runtime = SimpleNamespace(ProjectSlot=TemporaryCanonicalSlot, NativeAttempt=self.shared.NativeAttempt,
             rpc_factory=NativeRPCFixture, thread=self.thread, phone_api=self.api,
-            fsync_directory=self.shared.fsync_directory)
+            fsync_directory=self.shared.fsync_directory, binding=self.binding)
         folder = Path(__file__).parent.parent/'homevoice_broker'
         self.config = {'enabled':True, 'thread_id':self.thread,
+            'shared_voice_directory':str(Path(SHARED).resolve()),
             'coordinator_sha256': sha((folder/'coordinator.py').read_bytes()),
             'trusted_registry_sha256':sha((folder/'trusted.py').read_bytes())}
+        for name, field in [('agent_context', 'agent_context_sha256'), ('native_tools', 'native_tools_sha256'),
+                            ('runtime_binding', 'runtime_binding_sha256')]:
+            self.config[field] = sha((Path(SHARED)/(name+'.py')).read_bytes())
         self.host = ManagedNativeHost(self.config, runtime_factory=lambda:self.runtime, cleanup_seconds=0.1)
         self.release_path = self.directory/'root-release-FIXTURE.json'
         self.release = {'version':1,'enabled':True,'owner_ref':'iphone-apps-tg-20','frontend':'homevoice',
@@ -369,3 +376,52 @@ class CoordinatorEndToEndTests(unittest.IsolatedAsyncioTestCase):
             response=await self.client.post('/v1/calls',json=self.offer(),headers=self.headers)
         self.assertEqual(response.status,503);self.assertEqual(self.native_starts(),[])
         self.assertEqual(len(list(self.slot_path.glob('phone-consumed-*.json'))),1)
+
+    async def test_context_uses_existing_resume_without_changing_custody_parameters(self):
+        # Mutation: drop the observed context or add another resume/read to guess cwd.
+        from homevoice_broker.native import start_parameters
+        await self.control(); offer = self.offer()
+        response = await self.client.post('/v1/calls', json=offer, headers=self.headers)
+        self.assertEqual(response.status, 201)
+        self.assertEqual(len(self.native_starts()), 1)
+        params = self.native_starts()[0]
+        base = start_parameters(self.thread, params['realtimeSessionId'], offer['sdp'])
+        self.assertEqual({k:v for k,v in params.items() if k != 'realtimeStartInstructions'},
+                         {k:v for k,v in base.items() if k != 'realtimeStartInstructions'})
+        instructions = params['realtimeStartInstructions']
+        self.assertTrue(instructions.startswith(base['realtimeStartInstructions']))
+        self.assertIn('workspace ' + self.binding.repo, instructions)
+        self.assertIn('exact saved backing thread is ' + self.thread, instructions)
+        self.assertIn('Installation does not establish account access', instructions)
+        self.assertEqual(len([m for m,_ in self.calls if m == 'thread/resume']), 1)
+        self.assertNotIn('thread/read', [m for m,_ in self.calls])
+
+    async def test_unbound_or_foreign_resume_identity_refuses_before_native_submission(self):
+        # Mutation: use configured/broker cwd instead of actual thread/resume identity.
+        await self.control()
+        for observed in ({}, {'thread': {'id': self.thread}},
+                         {'thread': {'id': str(uuid.uuid4())}, 'cwd': self.binding.repo},
+                         {'thread': {'id': self.thread}, 'cwd': str(self.directory)}):
+            with self.subTest(observed=observed):
+                self.resume_result = observed
+                response = await self.client.post('/v1/calls', json=self.offer(), headers=self.headers)
+                self.assertEqual(response.status, 503)
+                self.assertEqual(self.native_starts(), [])
+                self.assertEqual(list(self.slot_path.glob('phone-consumed-*.json')), [])
+                self.assertFalse(self.host._held)
+                self.assertEqual(json.loads((self.slot_path/'voice-owner.json').read_text())['phase'], 'closed')
+
+    async def test_missing_context_pin_or_runtime_binding_refuses_before_any_rpc(self):
+        # Mutation: allow an unpinned module or a plain claimed binding into admission.
+        await self.control()
+        for field in ('agent_context_sha256', 'native_tools_sha256', 'runtime_binding_sha256'):
+            value = self.config.pop(field)
+            try:
+                response = await self.client.post('/v1/calls', json=self.offer(), headers=self.headers)
+                self.assertEqual(response.status, 503)
+                self.assertEqual(self.calls, [])
+            finally: self.config[field] = value
+        self.runtime.binding = {'thread_id': self.thread, 'repo': self.binding.repo}
+        response = await self.client.post('/v1/calls', json=self.offer(), headers=self.headers)
+        self.assertEqual(response.status, 503)
+        self.assertEqual(self.calls, [])

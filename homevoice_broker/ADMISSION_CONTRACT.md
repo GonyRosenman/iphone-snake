@@ -124,6 +124,38 @@ separate qualification results.
 
 ## Lifecycle and return path
 
+### Descriptive backing-agent context
+
+Before shared context imports, verify trusted configuration pins
+`agent_context_sha256`, `native_tools_sha256` and `runtime_binding_sha256` against
+the three canonical files in `shared_voice_directory`. Cached module origins must
+also match. Absent or changed pins refuse; disabled hosts still load no runtime.
+These are additional source dependencies, never automatic private pin refreshes.
+
+The default runtime exposes `binding=runtime_binding.process_binding()`; a trusted
+in-process runtime factory must expose the same canonical `RuntimeBinding` type
+and exact saved thread. The host retains the existing `thread/resume` result,
+then calls `context_for_binding(binding, expected_thread_id=runtime.thread,
+observed_thread_id=response.thread.id, observed_workspace=response.cwd)`.
+The cwd comes from the top-level native response, never broker cwd, configuration
+or an HTTP field. Missing/foreign identity refuses before native submission with
+the existing pre-submission cleanup. No extra resume/read is made for context.
+
+`start_parameters(thread, nonce, sdp, *, context=None)` appends the returned
+immutable card only to `realtimeStartInstructions`. The optional default supports
+pure protocol-dictionary callers; every real `ManagedNativeHost.start` requires
+the verified binding/context path. Model, transport, both nonce IDs, startup
+context flag, initial items, authenticated request, root authority and lifecycle
+remain unchanged. A profile wrapper must forward the context keyword.
+
+This context describes the actual backing work agent, workspace/host and installed
+CLI availability. It imports no worker helper, executes no CLI/model and grants
+no worker permission. The saved Codex mediator remains responsible for invoking
+an authorized shell helper using its actually available tools and correlating
+results. No dynamic voice tool or broker/iPhone task dispatcher is introduced.
+Real worker execution, continuous Live return and owner hearing remain separate
+qualification results. Source integration does not activate a call.
+
 Subscribe before submission. An RPC response is not native admission. Match
 Started to the exact nonce before accepting thread-scoped SDP or stopping.
 Native Codex handles the backing agent and returns its commentary; the phone

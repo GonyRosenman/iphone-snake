@@ -28,6 +28,7 @@ class ManagedLifecycleTests(unittest.IsolatedAsyncioTestCase):
         sys.path.insert(0, SHARED)
         self.shared = importlib.import_module('voice_ownership')
         self.thread = importlib.import_module('delegation_contract').THREAD
+        self.binding = importlib.import_module('runtime_binding').process_binding()
         self.temp = tempfile.TemporaryDirectory()
         self.directory = Path(self.temp.name)
         seed = self.shared.ProjectSlot(self.directory)
@@ -65,6 +66,7 @@ class ManagedLifecycleTests(unittest.IsolatedAsyncioTestCase):
             def call(self, method, params, timeout=10):
                 fixture.rpc_calls.append((method, params))
                 if method == 'account/read': return {'account': {'type': 'chatgpt'}}
+                if method == 'thread/resume': return {'thread': {'id': fixture.thread}, 'cwd': fixture.binding.repo}
                 if method == 'thread/realtime/start':
                     fixture.loop.call_soon_threadsafe(fixture.submission_entered.set)
                 if method == 'thread/realtime/stop':
@@ -72,8 +74,12 @@ class ManagedLifecycleTests(unittest.IsolatedAsyncioTestCase):
                 return {}
             def close(self): self.closed = True
         self.runtime = SimpleNamespace(ProjectSlot=IsolatedSlot, NativeAttempt=ObservedAttempt,
-            rpc_factory=RPC, thread=self.thread, fsync_directory=self.shared.fsync_directory)
-        self.host = ManagedNativeHost({'enabled': True, 'thread_id': self.thread},
+            rpc_factory=RPC, thread=self.thread, fsync_directory=self.shared.fsync_directory, binding=self.binding)
+        config = {'enabled': True, 'thread_id': self.thread, 'shared_voice_directory': str(Path(SHARED).resolve())}
+        for name, field in [('agent_context', 'agent_context_sha256'), ('native_tools', 'native_tools_sha256'),
+                            ('runtime_binding', 'runtime_binding_sha256')]:
+            config[field] = hashlib.sha256((Path(SHARED)/(name+'.py')).read_bytes()).hexdigest()
+        self.host = ManagedNativeHost(config,
                                       runtime_factory=lambda: self.runtime, cleanup_seconds=0.1)
         class Coordinator:
             def readiness(self, config): return {'ready': True}
