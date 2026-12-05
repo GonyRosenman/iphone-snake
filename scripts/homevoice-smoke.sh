@@ -14,3 +14,8 @@ xcrun simctl install "$simulator_id" build/homevoice-simulator/Build/Products/De
 xcrun simctl launch "$simulator_id" org.homevoicedemo.HomeVoice --demo | tee build/homevoice-launch.txt
 sleep 3
 xcrun simctl io "$simulator_id" screenshot build/homevoice-preview.png
+
+xcrun simctl terminate "$simulator_id" org.homevoicedemo.HomeVoice
+xcrun simctl launch "$simulator_id" org.homevoicedemo.HomeVoice --demo --demo-call | tee -a build/homevoice-launch.txt
+sleep 2
+xcrun simctl io "$simulator_id" screenshot build/homevoice-call-controls.png

@@ -10,6 +10,27 @@ struct HomeVoiceChecks {
             do { _ = try HomeAddress.validate(address); fatalError("Unsafe address accepted") }
             catch is VoiceError {}
         }
+        // Mutation: dispatching before CallKit acceptance/activation, or again
+        // after an interruption, causes an unauthorized/duplicate native call.
+        var call = CallLifecycle()
+        let id = UUID(), foreign = UUID()
+        precondition(call.begin(id))
+        precondition(!call.begin(foreign))
+        precondition(!call.takeSignalingStart())
+        precondition(!call.accept(foreign))
+        call.activate()
+        precondition(!call.takeSignalingStart())
+        precondition(call.accept(id))
+        precondition(call.takeSignalingStart())
+        call.deactivate(); call.activate()
+        precondition(!call.takeSignalingStart(), "Audio reactivation must not redial")
+        call.end(); call.activate()
+        precondition(!call.takeSignalingStart(), "Late activation must not resurrect End")
+        precondition(call.begin(foreign))
+        precondition(call.accept(foreign))
+        precondition(!call.takeSignalingStart(), "A new call requires a fresh audio activation")
+        call.end()
+        print("PASS: CallKit acceptance/audio activation fence signaling; interruption never redials")
         print("PASS: home connection accepts HTTPS and rejects remote cleartext/embedded credentials")
     }
 }

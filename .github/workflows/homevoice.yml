@@ -23,7 +23,7 @@ jobs:
           mkdir -p build
           set -o pipefail
           xcodebuild -version | tee build/homevoice-tools.log
-          swiftc HomeVoice/LiveProtocol.swift Tests/HomeVoiceChecks.swift -o build/homevoice-checks
+          swiftc HomeVoice/LiveProtocol.swift HomeVoice/CallLifecycle.swift Tests/HomeVoiceChecks.swift -o build/homevoice-checks
           build/homevoice-checks
           python3 -m venv build/test-env
           build/test-env/bin/pip install -r homevoice_broker/requirements.txt

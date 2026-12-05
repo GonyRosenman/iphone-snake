@@ -16,6 +16,7 @@ def verify(path):
         info = plistlib.loads(archive.read(root+'Info.plist'))
         assert info['DTPlatformName'] == 'iphoneos', 'A device app is required'
         assert info['NSMicrophoneUsageDescription'], 'Microphone permission description missing'
+        assert {'audio', 'voip'} <= set(info.get('UIBackgroundModes', [])), 'Call background modes missing'
         binary = archive.read(root+info['CFBundleExecutable'])
         magic, cpu = struct.unpack_from('<II', binary)
         assert magic == 0xfeedfacf and cpu == 0x0100000c, 'Expected arm64 Mach-O'
@@ -36,7 +37,7 @@ def verify(path):
         return {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data), 'architecture': 'arm64',
                 'platform': info['DTPlatformName'], 'minimum_ios': info['MinimumOSVersion'],
                 'bundle_id': info['CFBundleIdentifier'], 'framework_embedded': True,
-                'framework_loader_path_valid': True, 'notices_included': True,
+                'background_modes': info['UIBackgroundModes'], 'framework_loader_path_valid': True, 'notices_included': True,
                 'physical_device': 'not tested'}
 
 

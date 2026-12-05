@@ -1,11 +1,13 @@
 import SwiftUI
 import AVFoundation
 import Security
+import UIKit
 import WebRTC
 
 @main
 struct HomeVoiceApp: App {
-    var body: some Scene { WindowGroup { VoiceView() } }
+    @StateObject private var model = VoiceModel()
+    var body: some Scene { WindowGroup { VoiceView(model: model) } }
 }
 
 enum PairingSecret {
@@ -135,6 +137,9 @@ final class VoiceModel: ObservableObject {
     @Published var agentCaption = ""
     @Published var agentWorking = false
     @Published var showSettings = false
+    let systemCall = SystemCall()
+    @Published var startedAt: Date?
+    private var endingBackgroundTask = UIBackgroundTaskIdentifier.invalid
     private var peer: VoicePeer?
     private var callID: String?
     private var controlID: String?
@@ -148,10 +153,18 @@ final class VoiceModel: ObservableObject {
     var demo: Bool { ProcessInfo.processInfo.arguments.contains("--demo") }
 
     init() {
+        systemCall.onEnd = { [weak self] in Task { await self?.stop() } }
+        systemCall.onMute = { [weak self] value in
+            self?.muted = value; self?.peer?.mute(value)
+        }
+        systemCall.onFailure = { [weak self] in self?.message = "לא ניתן לשנות את מצב השמע כרגע." }
         if demo {
             message = "תצוגה מקדימה · ללא חיבור או הקלטה"
             userCaption = "בדוק בבקשה את מצב העבודה בבית"
             agentCaption = "הסוכן בבית יקבל את הבקשה ויחזיר תשובה לשיחה."
+            if ProcessInfo.processInfo.arguments.contains("--demo-call") {
+                active = true; mediaConnected = true; startedAt = Date()
+            }
         }
     }
     private func request(_ path: String, body: [String: Any]? = nil) throws -> URLRequest {
@@ -233,6 +246,7 @@ final class VoiceModel: ObservableObject {
     private func reportPeerConnected(_ attempt: UUID) async {
         guard epoch == attempt, active, remoteAnswerApplied, mediaConnected,
               !greetingReported, let id = callID, let ws = socket else { return }
+        systemCall.didConnect(attempt)
         greetingReported = true
         do {
             let data = try JSONSerialization.data(withJSONObject: ["type":"peer.connected", "callID":id])
@@ -252,9 +266,8 @@ final class VoiceModel: ObservableObject {
             let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard allowed else { throw VoiceError.message("כדי לדבר, אפשר גישה למיקרופון בהגדרות האייפון.") }
             guard epoch == attempt else { return }
-            let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
-            try audio.setActive(true)
+            try await systemCall.begin(attempt)
+            guard epoch == attempt else { return }
             let rtc = VoicePeer(); peer = rtc
             rtc.onEvent = { [weak self] event in Task { @MainActor in
                 guard let self = self, self.epoch == attempt else { return }; self.liveEvent(event)
@@ -278,7 +291,9 @@ final class VoiceModel: ObservableObject {
             try await rtc.answer(answer.sdp)
             guard epoch == attempt else { rtc.close(); return }
             remoteAnswerApplied = true
-            active = true; finishing = false; muted = false; userCaption = ""; agentCaption = ""
+            active = true; finishing = false; userCaption = ""; agentCaption = ""
+            rtc.mute(muted)
+            startedAt = Date()
             message = "מתחבר לשיחה…"
             await reportPeerConnected(attempt)
             guard epoch == attempt else { return }
@@ -303,10 +318,24 @@ final class VoiceModel: ObservableObject {
         }
         // Native Codex owns handoffs and their return path. Never dispatch a second backend task here.
     }
-    func toggleMute() { muted.toggle(); peer?.mute(muted) }
+    func toggleMute() { systemCall.requestMute(!muted) }
+    func selectRoute(_ id: String) {
+        do { try systemCall.selectRoute(id) }
+        catch { message = error.localizedDescription }
+    }
+    func becameActive() async {
+        // Refresh an idle/suspended control socket, never redial a voice call.
+        if !active && !busy && !home.isEmpty && !secret.isEmpty && !demo { await connectHome() }
+    }
     func stop() async {
         guard !finishing else { return }
         finishing = true; peer?.mute(true); message = "מסיים שיחה…"
+        // A lock-screen End may remove audio background eligibility immediately.
+        // Keep only the bounded HTTP close reconciliation alive, not the call.
+        endingBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Close HomeVoice call") { [weak self] in
+            Task { @MainActor in self?.endCleanupBackgroundTask() }
+        }
+        defer { endCleanupBackgroundTask() }
         if let id = callID {
             struct Result: Decodable { let closed: Bool }
             do {
@@ -316,17 +345,23 @@ final class VoiceModel: ObservableObject {
             } catch { cleanup(); ready = false; message = "לא התקבל אישור סגירה. בדוק במחשב לפני שיחה נוספת." }
         } else { cleanup() }
     }
+    private func endCleanupBackgroundTask() {
+        if endingBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(endingBackgroundTask); endingBackgroundTask = .invalid
+        }
+    }
     private func cleanup() {
         epoch = UUID(); maxDuration?.cancel(); maxDuration = nil
         peer?.close(); peer = nil; callID = nil
         active = false; mediaConnected = false; muted = false; finishing = false; agentWorking = false
         remoteAnswerApplied = false; greetingReported = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        startedAt = nil
+        systemCall.finish()
     }
 }
 
 struct VoiceView: View {
-    @StateObject private var model = VoiceModel()
+    @ObservedObject var model: VoiceModel
     @Environment(\.scenePhase) private var phase
     var body: some View {
         VStack(spacing: 24) {
@@ -334,7 +369,7 @@ struct VoiceView: View {
                 Label("בבית", systemImage: "house.fill").font(.title2.bold())
                 Spacer()
                 Button { model.showSettings = true } label: { Image(systemName: "gearshape") }
-                    .accessibilityLabel("הגדרות חיבור")
+                    .accessibilityLabel("הגדרות חיבור").disabled(model.active || model.busy)
             }
             HStack(spacing: 8) {
                 Circle().fill(model.homeConnected ? Color.green : Color.secondary).frame(width: 8, height: 8)
@@ -361,6 +396,7 @@ struct VoiceView: View {
             if model.agentWorking { Label("הסוכן בבית עובד על הבקשה", systemImage: "desktopcomputer").font(.caption) }
             Spacer(minLength: 0)
             if model.active {
+                CallControls(model: model, audio: model.systemCall)
                 HStack(spacing: 24) {
                     Button { model.toggleMute() } label: { Label(model.muted ? "בטל השתקה" : "השתק", systemImage: model.muted ? "mic.slash" : "mic") }
                         .buttonStyle(.bordered)
@@ -398,8 +434,30 @@ struct VoiceView: View {
                     .toolbar { Button("סגור") { model.showSettings = false } }
             }.environment(\.layoutDirection, .rightToLeft)
         }
+        .task { await model.becameActive() }
         .onChange(of: phase) { value in
-            if value != .active && (model.active || model.busy) { Task { await model.stop() } }
+            if value == .active { Task { await model.becameActive() } }
+        }
+    }
+}
+
+
+struct CallControls: View {
+    @ObservedObject var model: VoiceModel
+    @ObservedObject var audio: SystemCall
+    var body: some View {
+        VStack(spacing: 8) {
+            if let start = model.startedAt { Text(start, style: .timer).monospacedDigit().font(.callout) }
+            Menu {
+                Button("רמקול") { model.selectRoute("speaker") }
+                Button("אוזניית הטלפון") { model.selectRoute("receiver") }
+                ForEach(audio.routes) { route in
+                    Button(route.name) { model.selectRoute(route.id) }
+                }
+            } label: {
+                Label(audio.outputName, systemImage: audio.speaker ? "speaker.wave.2.fill" : "ear")
+            }.buttonStyle(.bordered).disabled(model.finishing)
+            if audio.interrupted { Text("השמע מושהה על ידי האייפון").font(.caption).foregroundStyle(.secondary) }
         }
     }
 }

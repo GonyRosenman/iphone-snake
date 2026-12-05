@@ -128,3 +128,33 @@ The device IPA check reads actual Mach-O dependencies/runpaths and the embedded
 framework. Successful compilation alone cannot establish that a dynamic
 framework can load. Simulator preview remains different from physical-phone
 microphone, playback, interruption, network and backend execution qualification.
+
+
+## System call and audio routing
+
+The outgoing call is registered with CallKit. Only an accepted Start action and
+system audio activation allow signaling; repeated audio activation after an
+interruption does not start another native voice session. WebRTC uses manual
+audio and receives CallKit activation/deactivation callbacks. Locking the screen
+or switching apps does not hang up. The built app declares audio/VoIP background
+modes; they do not create an always-running idle service or incoming push calling.
+
+The call screen has a timer, mute, End, speaker/receiver and available headset
+routes. CallKit's system mute and End use the same call. Receiver routing enables
+proximity sensing; attached headsets are respected. Route changes use the locked
+WebRTC audio session, including its shared default configuration. The system owns
+audio interruptions and reactivation. A brief background task only reconciles an
+exact call's End request when audio stops. Existing five-minute qualification caps
+remain in both client and host; extending a live call requires an appropriate host
+release. No automatic redial or new provider session is introduced.
+
+Validation: CI compiles lifecycle checks, builds device/simulator apps, checks
+background modes in the actual IPA, and launches offline previews of idle and call
+controls. These are separate from physical speaker/headset, lock-screen audio,
+system End/mute, interruption and Wi-Fi/cellular handover qualification. Incoming
+calls, persistence after force-quit/reboot and reconnection after control loss
+are not implemented by this change.
+
+References: [Apple CallKit outgoing-call lifecycle](https://developer.apple.com/documentation/callkit/making-and-receiving-voip-calls),
+[background modes](https://developer.apple.com/documentation/bundleresources/information-property-list/uibackgroundmodes),
+and [WebRTC audio-session activation contract](https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/objc/components/audio/RTCAudioSession.h).
