@@ -12,7 +12,7 @@ struct AudioRoute: Identifiable {
 // One outgoing call. CallKit owns activation; WebRTC owns the audio unit.
 // App backgrounding/locking is deliberately not a hang-up event.
 @MainActor
-final class SystemCall: NSObject, CXProviderDelegate, ObservableObject {
+final class SystemCall: NSObject, CXProviderDelegate, RTCAudioSessionDelegate, ObservableObject {
     @Published private(set) var outputName = "רמקול"
     @Published private(set) var speaker = true
     @Published private(set) var routes: [AudioRoute] = []
@@ -44,6 +44,7 @@ final class SystemCall: NSObject, CXProviderDelegate, ObservableObject {
         provider.setDelegate(self, queue: .main)
         let rtc = RTCAudioSession.sharedInstance()
         rtc.useManualAudio = true; rtc.isAudioEnabled = false
+        rtc.add(self)
         routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
             object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.refreshRoute() }
@@ -180,16 +181,27 @@ final class SystemCall: NSObject, CXProviderDelegate, ObservableObject {
             action.fulfill(); releaseSignaling()
         } catch { action.fail(); finish(reason: .failed) }
     }
+    private func restoreBuiltInRoute() {
+        guard lifecycle.id != nil, lifecycle.audioActive else { return }
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        guard !outputs.isEmpty, outputs.allSatisfy({ [.builtInReceiver, .builtInSpeaker].contains($0.portType) }) else { return }
+        do { try selectRoute(preferSpeaker ? "speaker" : "receiver") }
+        catch { onFailure?() }
+    }
+
+    nonisolated func audioSessionDidStartPlayOrRecord(_ session: RTCAudioSession) {
+        // The audio unit may finish configuring AFTER didActivate. Reapply the
+        // user's built-in route then, so its initialization cannot undo Speaker.
+        Task { @MainActor [weak self] in self?.restoreBuiltInRoute() }
+    }
+
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         let rtc = RTCAudioSession.sharedInstance()
         if !activationForwarded { rtc.audioSessionDidActivate(audioSession); activationForwarded = true }
         guard lifecycle.id != nil else { rtc.isAudioEnabled = false; return }
         lifecycle.activate(); interrupted = false; rtc.isAudioEnabled = true
         // Default to speaker only for a built-in route; preserve an attached headset.
-        if audioSession.currentRoute.outputs.allSatisfy({ [.builtInReceiver, .builtInSpeaker].contains($0.portType) }) {
-            do { try selectRoute(preferSpeaker ? "speaker" : "receiver") }
-            catch { onFailure?() }
-        }
+        restoreBuiltInRoute()
         refreshRoute(); releaseSignaling()
     }
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
