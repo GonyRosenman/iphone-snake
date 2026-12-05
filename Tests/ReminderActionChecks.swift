@@ -15,13 +15,23 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: dir) }
         let journal = ReminderJournal(directory: dir)
         let path = try journal.begin(p)
-        let written = try JSONDecoder().decode(ReminderProposal.self, from: Data(contentsOf: path))
+        let original = try Data(contentsOf: path)
+        let written = try JSONDecoder().decode(ReminderProposal.self, from: original)
         precondition(written == p)
         do { _ = try ReminderJournal(directory: dir).begin(p); fatalError("Replayed a spent identity") } catch {}
-        let retained = try Data(contentsOf: path), expected = try JSONEncoder().encode(p)
-        precondition(retained == expected)
+        let retained = try Data(contentsOf: path)
+        precondition(retained == original, "Replay changed the original receipt bytes")
         let next = ReminderProposal(id: UUID().uuidString.lowercased(), title: "B", dueAt: nil, expiresAt: p.expiresAt)
         _ = try journal.begin(next)
+        let concurrent = ReminderProposal(id: UUID().uuidString.lowercased(), title: "C", dueAt: nil, expiresAt: p.expiresAt)
+        let lock = NSLock()
+        var successes = 0
+        DispatchQueue.concurrentPerform(iterations: 2) { _ in
+            if (try? journal.begin(concurrent)) != nil {
+                lock.lock(); successes += 1; lock.unlock()
+            }
+        }
+        precondition(successes == 1, "Two actual filesystem contenders both spent one identity")
         print("Reminder validation + exclusive persisted spend PASS (not EventKit/Siri qualification)")
     }
 }
