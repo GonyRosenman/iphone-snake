@@ -24,12 +24,12 @@ struct FileReport: Codable {
     let unreadableCount: Int
 }
 private struct FileIdentity: Equatable {
-    let resourceID: String?
+    let resourceID: NSObject?
     let size: Int
     let modified: Date?
     let created: Date?
     init(_ values: URLResourceValues) {
-        resourceID = values.fileResourceIdentifier.map { String(reflecting: $0) }
+        resourceID = values.fileResourceIdentifier as? NSObject
         size = values.fileSize ?? 0; modified = values.contentModificationDate; created = values.creationDate
     }
 }
@@ -80,10 +80,11 @@ final class FileInventory {
                     do {
                         let values = try url.resourceValues(forKeys: Self.keys)
                         if values.isSymbolicLink == true { enumerator.skipDescendants(); continue }
-                        guard Self.within(url, root: root), url.pathComponents.count > root.pathComponents.count else {
+                        let child = url.resolvingSymlinksInPath().standardizedFileURL
+                        guard Self.within(child, root: root), child.pathComponents.count > root.pathComponents.count else {
                             enumerator.skipDescendants(); partial = true; continue
                         }
-                        let path = url.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
+                        let path = child.pathComponents.dropFirst(root.pathComponents.count).joined(separator: "/")
                         guard !path.isEmpty, path.utf8.count <= 1024, !path.unicodeScalars.contains(where: { $0.value < 32 }) else {
                             enumerator.skipDescendants(); partial = true; continue
                         }
@@ -94,7 +95,7 @@ final class FileInventory {
                             modifiedAt: max(0, values.contentModificationDate?.timeIntervalSince1970 ?? 0),
                             createdAt: max(0,values.creationDate?.timeIntervalSince1970 ?? 0))
                         entries.append(entry)
-                        records[id] = FileRecord(root: root, rootIdentity: rootIdentity, url: url.standardizedFileURL,
+                        records[id] = FileRecord(root: root, rootIdentity: rootIdentity, url: child,
                             identity: FileIdentity(values))
                     } catch { unreadable += 1; partial = true; enumerator.skipDescendants() }
                 }

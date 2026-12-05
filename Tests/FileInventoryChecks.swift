@@ -17,7 +17,7 @@ struct FileInventoryChecks {
         let grant = FolderGrant(id: UUID().uuidString, url: root)
         let scan = FileInventory(grants: [grant])
         print("Filesystem probe: \(scan.report.entries.map(\.relativePath)); partial=\(scan.report.partial); unreadable=\(scan.report.unreadableCount)")
-        precondition(scan.report.entries.map(\.relativePath) == ["new.torrent"], "Must not follow links outside the selected folder")
+        precondition(scan.report.entries.map(\.relativePath) == ["new.torrent"], "Must stay inside selected folder; got \(scan.report.entries.map(\.relativePath)), partial=\(scan.report.partial), unreadable=\(scan.report.unreadableCount)")
         let entry = scan.report.entries[0]
         do { try scan.deleteConfirmedFile(entryID: entry.id, snapshotID: UUID().uuidString); fatalError("Stale snapshot accepted") }
         catch is FileInventoryError {}
