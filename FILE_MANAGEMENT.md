@@ -54,7 +54,10 @@ It does not delete anything. The phone presents the local location label, file
 name and size for confirmation, valid for up to 60 seconds. Folder deletion is
 not supported. The phone rechecks the scan identity, grant, path boundary,
 symlink status, file identity/attributes and deadline under file coordination
-before deleting. If a provider supplies no usable stable identity, deletion is
+before a nonrecursive kernel unlink. There is no recursive-delete fallback.
+The coordinated check/unlink is not an atomic identity transaction against
+arbitrary uncoordinated filesystem mutation; hostile concurrent mutation is
+not qualified. If a provider supplies no usable stable identity, deletion is
 refused. Changes require a rescan. Deletion may be irreversible.
 
 Only local phone confirmation reaches the destructive core. Once confirmed,

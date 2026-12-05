@@ -27,6 +27,8 @@ jobs:
           build/homevoice-checks
           swiftc HomeVoice/FileInventory.swift Tests/FileInventoryChecks.swift -o build/file-inventory-checks
           build/file-inventory-checks
+          swiftc HomeVoice/FileConsent.swift Tests/FileConsentChecks.swift -o build/file-consent-checks
+          build/file-consent-checks
           python3 -m venv build/test-env
           build/test-env/bin/pip install -r homevoice_broker/requirements.txt
           build/test-env/bin/python -m unittest discover -s tests -v 2>&1 | tee build/homevoice-tests.log

@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 struct FolderGrant {
     let id: String
@@ -129,8 +130,10 @@ final class FileInventory {
         guard entry.kind == "file" else { throw FileInventoryError.directory }
         func validate(_ url: URL) throws {
             guard ProcessInfo.processInfo.systemUptime < expiresAt else { throw FileInventoryError.changed }
-            let rootValues = try record.root.resourceValues(forKeys: Self.keys)
-            let values = try url.resourceValues(forKeys: Self.keys)
+            var freshRoot = record.root, freshFile = url
+            freshRoot.removeAllCachedResourceValues(); freshFile.removeAllCachedResourceValues()
+            let rootValues = try freshRoot.resourceValues(forKeys: Self.keys)
+            let values = try freshFile.resourceValues(forKeys: Self.keys)
             guard record.rootIdentity.resourceID != nil, record.identity.resourceID != nil,
                   rootValues.isSymbolicLink != true, values.isSymbolicLink != true,
                   values.isRegularFile == true, Self.within(url, root: record.root),
@@ -140,7 +143,12 @@ final class FileInventory {
         try validate(record.url)
         var coordinationError: NSError?, deletionError: Error?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: record.url, options: .forDeleting, error: &coordinationError) { url in
-            do { try validate(url); try FileManager.default.removeItem(at: url) }
+            do {
+                try validate(url)
+                // Kernel unlink is nonrecursive even if a path is replaced by a
+                // directory after validation; never fall back to recursive remove.
+                guard Darwin.unlink(url.path) == 0 else { throw NSError(domain:NSPOSIXErrorDomain,code:Int(errno)) }
+            }
             catch { deletionError = error }
         }
         if let error = coordinationError { throw error }

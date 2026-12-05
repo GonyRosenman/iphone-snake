@@ -27,6 +27,7 @@ final class PhoneFiles: ObservableObject {
     private var expiry: Task<Void, Never>?
     private var connectionEpoch = UUID()
     private var seen = Set<String>()
+    private var consent = FileConsent()
     private var address = "", secret = ""
     private let session = URLSession(configuration: .ephemeral)
     private var demo: Bool { ProcessInfo.processInfo.arguments.contains("--demo") }
@@ -150,7 +151,7 @@ final class PhoneFiles: ObservableObject {
     private func disconnect() {
         connectionEpoch = UUID(); reader?.cancel(); reader = nil
         socket?.cancel(with: .goingAway, reason: nil); socket = nil; connected = false
-        expiry?.cancel(); expiry = nil; pendingDeletion = nil
+        expiry?.cancel(); expiry = nil; pendingDeletion = nil; consent.reset()
     }
     private func send(_ value: [String:Any]) async {
         guard let ws = socket else { return }
@@ -175,31 +176,38 @@ final class PhoneFiles: ObservableObject {
             await send(["type":"files.decision","requestID":request,"state":"changed"]); return
         }
         let lifetime = min(60,expires-Date().timeIntervalSince1970)
+        let deadline = ProcessInfo.processInfo.systemUptime+lifetime
+        guard consent.issue(id:request,epoch:connectionEpoch,deadline:deadline) else { return }
         pendingDeletion = DeletionProposal(id:request, snapshotID:snapshot, entry:entry,
-            deadline:ProcessInfo.processInfo.systemUptime+lifetime, remote:true, connectionEpoch:connectionEpoch)
-        scheduleExpiry(lifetime)
+            deadline:deadline, remote:true, connectionEpoch:connectionEpoch)
+        scheduleExpiry(lifetime, proposalID:request)
     }
     func proposeLocally(_ entry: FileEntry) {
         guard !demo, !busy, pendingDeletion == nil, entry.kind == "file", let report = inventory?.report else { return }
-        pendingDeletion = DeletionProposal(id:UUID().uuidString, snapshotID:report.snapshotID, entry:entry,
-            deadline:ProcessInfo.processInfo.systemUptime+60, remote:false, connectionEpoch:connectionEpoch)
-        scheduleExpiry(60)
+        let id = UUID().uuidString, deadline = ProcessInfo.processInfo.systemUptime+60
+        guard consent.issue(id:id,epoch:connectionEpoch,deadline:deadline) else { return }
+        pendingDeletion = DeletionProposal(id:id, snapshotID:report.snapshotID, entry:entry,
+            deadline:deadline, remote:false, connectionEpoch:connectionEpoch)
+        scheduleExpiry(60, proposalID:id)
     }
-    private func scheduleExpiry(_ seconds: Double) {
+    private func scheduleExpiry(_ seconds: Double, proposalID: String) {
         expiry?.cancel()
         expiry = Task { [weak self] in
             try? await Task.sleep(nanoseconds:UInt64(max(0,seconds)*1_000_000_000))
-            if !Task.isCancelled { await self?.decide(confirmed:false, expired:true) }
+            if !Task.isCancelled { await self?.decide(proposalID:proposalID, confirmed:false) }
         }
     }
-    func decide(confirmed: Bool, expired: Bool = false) async {
-        guard let proposal = pendingDeletion else { return }
+    func decide(proposalID: String, confirmed: Bool) async {
+        guard let proposal = pendingDeletion, proposal.id == proposalID else { return }
+        let verdict = consent.take(id:proposalID,epoch:connectionEpoch,
+            now:ProcessInfo.processInfo.systemUptime,confirmed:confirmed)
+        guard verdict != .foreign else { return }
         pendingDeletion = nil; expiry?.cancel(); expiry = nil
-        var state = expired ? "expired" : "cancelled"
-        if confirmed {
+        var state = verdict == .expired ? "expired" : "cancelled"
+        if verdict == .confirmed {
             guard !busy, let current = inventory, current.report.snapshotID == proposal.snapshotID,
                   ProcessInfo.processInfo.systemUptime < proposal.deadline,
-                  !proposal.remote || connected else { await decision(proposal, state:"changed"); return }
+                  !proposal.remote || (connected && proposal.connectionEpoch == connectionEpoch) else { await decision(proposal, state:"changed"); return }
             let locations = grants(); busy = true
             state = await Task.detached(priority:.utility) { () -> String in
                 guard let grant = locations.first(where: { $0.id == proposal.entry.rootID }), grant.url.startAccessingSecurityScopedResource()
@@ -281,8 +289,8 @@ struct FileDeletionView: View {
             Text(ByteCountFormatter.string(fromByteCount:proposal.entry.byteCount,countStyle:.file))
             Text(Date(timeIntervalSince1970:proposal.entry.modifiedAt),style:.date).font(.caption).foregroundStyle(.secondary)
             Text("המחיקה עשויה להיות בלתי הפיכה. יימחק רק הקובץ המוצג, לא תיקייה שלמה.").multilineTextAlignment(.center)
-            Button("מחק את הקובץ",role:.destructive) { Task { await files.decide(confirmed:true) } }.buttonStyle(.borderedProminent)
-            Button("השאר את הקובץ") { Task { await files.decide(confirmed:false) } }
+            Button("מחק את הקובץ",role:.destructive) { Task { await files.decide(proposalID:proposal.id, confirmed:true) } }.buttonStyle(.borderedProminent)
+            Button("השאר את הקובץ") { Task { await files.decide(proposalID:proposal.id, confirmed:false) } }
         }.padding(28).environment(\.layoutDirection,.rightToLeft).interactiveDismissDisabled()
     }
 }
