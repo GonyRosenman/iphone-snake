@@ -25,8 +25,9 @@ def main():
     if set(config) != {'home_origin','pairing_secret_file'}: parser.error('Unexpected connector config')
     home=config['home_origin'];secret_file=Path(config['pairing_secret_file'])
     origin = urllib.parse.urlsplit(home)
-    if (origin.scheme != 'https' or not origin.hostname or origin.username or origin.password
-            or origin.query or origin.fragment or origin.path not in ('','/')): parser.error('Use the approved private HTTPS origin')
+    private_transport = origin.scheme == 'https' or (origin.scheme == 'http' and origin.hostname in ('localhost','127.0.0.1','::1'))
+    if (not private_transport or not origin.hostname or origin.username or origin.password
+            or origin.query or origin.fragment or origin.path not in ('','/')): parser.error('Use the approved private HTTPS origin or a loopback-only HTTP origin')
     if not secret_file.is_file() or secret_file.is_symlink() or secret_file.stat().st_mode & 0o077: parser.error('Secret file must be private')
     secret = secret_file.read_text().strip()
     class NoRedirect(urllib.request.HTTPRedirectHandler):

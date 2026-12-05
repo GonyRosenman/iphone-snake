@@ -32,6 +32,11 @@ already approved private origin and existing separate pairing-secret file:
 {"home_origin":"https://your-approved-private-home:10001","pairing_secret_file":"/private/path/pairing-secret"}
 ```
 
+The home agent on the broker computer can instead use `http://127.0.0.1:8766`
+in its private client config. Plain HTTP is accepted only for explicit loopback
+hosts, never for a remote host. This avoids depending on the host reaching its
+own private VPN HTTPS address. Phone/remote access still uses verified HTTPS.
+
 Keep the config and secret regular, non-symlink files with mode 0600. Credentials
 are read from the local file, never placed in arguments, URLs or output. The
 client rejects HTTP redirects and environment proxies. Treat filenames as

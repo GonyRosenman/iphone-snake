@@ -115,3 +115,15 @@ class PhoneFileTests(unittest.IsolatedAsyncioTestCase):
     async def test_status_only_configuration_does_not_enable_file_routes(self):
         async with TestClient(TestServer(create_app(SECRET,ManagedNativeHost({'enabled':False})))) as client:
             self.assertEqual((await client.get('/v1/files/status',headers=self.headers)).status,404)
+
+    async def test_real_home_agent_cli_reads_only_paired_metadata(self):
+        import tempfile,json,sys
+        from pathlib import Path
+        await self.phone()
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);secret=root/'secret';secret.write_text(SECRET);secret.chmod(0o600)
+            config=root/'connector.json';config.write_text(json.dumps({'home_origin':str(self.client.make_url('/')).rstrip('/'),'pairing_secret_file':str(secret)}));config.chmod(0o600)
+            process=await asyncio.create_subprocess_exec(sys.executable,'scripts/phone-files.py','--config',str(config),'--query','torrent',stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
+            output,error=await process.communicate()
+            self.assertEqual(process.returncode,0,error.decode())
+            self.assertEqual(json.loads(output)['entries'],self.snapshot['entries'][:1])
