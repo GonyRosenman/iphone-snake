@@ -16,6 +16,7 @@ struct FileInventoryChecks {
         try fm.createSymbolicLink(at: root.appendingPathComponent("escape"), withDestinationURL: outside)
         let grant = FolderGrant(id: UUID().uuidString, url: root)
         let scan = FileInventory(grants: [grant])
+        print("Filesystem probe: \(scan.report.entries.map(\.relativePath)); partial=\(scan.report.partial); unreadable=\(scan.report.unreadableCount)")
         precondition(scan.report.entries.map(\.relativePath) == ["new.torrent"], "Must not follow links outside the selected folder")
         let entry = scan.report.entries[0]
         do { try scan.deleteConfirmedFile(entryID: entry.id, snapshotID: UUID().uuidString); fatalError("Stale snapshot accepted") }

@@ -12,6 +12,11 @@ import uuid
 from aiohttp import web
 
 
+async def json_body(request):
+    try: return await request.json()
+    except (ValueError,UnicodeDecodeError): raise web.HTTPBadRequest(text='JSON object required')
+
+
 class FileCatalog:
     def __init__(self):
         self.socket = None
@@ -48,7 +53,7 @@ class FileCatalog:
             headers={'Cache-Control':'no-store'})
 
     async def refresh(self, request):
-        if await request.json() != {}: raise web.HTTPBadRequest(text='No paths or commands accepted')
+        if await json_body(request) != {}: raise web.HTTPBadRequest(text='No paths or commands accepted')
         if not self._connected(): raise web.HTTPConflict(text='Open the Files screen on the phone')
         if self.refresh_waiters: raise web.HTTPConflict(text='A refresh is already pending')
         identifier = str(uuid.uuid4()); socket = self.socket
@@ -61,7 +66,7 @@ class FileCatalog:
         finally: self.refresh_waiters.pop(identifier, None)
 
     async def propose_deletion(self, request):
-        value = await request.json()
+        value = await json_body(request)
         if not isinstance(value, dict) or set(value) != {'snapshotID','entryID'}:
             raise web.HTTPBadRequest(text='Only an exact snapshot and entry are accepted')
         if not self._connected() or not self.snapshot: raise web.HTTPConflict(text='Phone Files connection required')

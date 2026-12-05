@@ -106,3 +106,8 @@ class PhoneFileTests(unittest.IsolatedAsyncioTestCase):
         await self.ws.send_json({'type':'files.decision','requestID':identifier(),'state':'deleted'})
         self.assertEqual((await self.ws.receive()).type,WSMsgType.CLOSE)
         self.assertEqual((await self.client.get('/v1/files/search',headers=self.headers)).status,409)
+
+    async def test_invalid_json_is_a_client_error(self):
+        for path in ('/v1/files/refresh','/v1/files/propose-deletion'):
+            response=await self.client.post(path,data='{broken',headers=self.headers|{'Content-Type':'application/json'})
+            self.assertEqual(response.status,400)
